@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>凪のヨガルーム</title>
+<style>
+  html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#1c1a17; font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; }
+  #app { position:fixed; inset:0; }
+  canvas { display:block; }
+  .panel {
+    position:fixed; left:50%; transform:translateX(-50%);
+    background:rgba(24,22,20,.72); color:#f3ede4; border-radius:16px;
+    padding:10px 14px; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+    box-shadow:0 4px 24px rgba(0,0,0,.35); max-width:min(94vw,560px); text-align:center;
+  }
+  #hud { top:12px; padding:8px 18px; }
+  #hud .routine { font-size:13px; letter-spacing:.12em; color:#cbbfa9; }
+  #hud .pose { font-size:20px; font-weight:600; margin-top:2px; }
+  #hud .bar { height:4px; background:rgba(255,255,255,.18); border-radius:2px; margin-top:8px; overflow:hidden; }
+  #hud .bar > div { height:100%; width:0%; background:#a8c3a0; border-radius:2px; transition:width .3s linear; }
+  #hud .step { font-size:11px; color:#b8ab97; margin-top:4px; }
+  #controls { bottom:12px; }
+  .row { display:flex; gap:6px; justify-content:center; flex-wrap:wrap; margin:4px 0; }
+  .row .label { font-size:11px; color:#b8ab97; align-self:center; margin-right:2px; letter-spacing:.1em; }
+  button.chip {
+    border:1px solid rgba(255,255,255,.22); background:rgba(255,255,255,.07); color:#f3ede4;
+    border-radius:999px; padding:7px 13px; font-size:13px; cursor:pointer;
+  }
+  button.chip.on { background:#a8c3a0; color:#1e2b1c; border-color:#a8c3a0; font-weight:600; }
+  button.chip.warn.on { background:#d9a05b; color:#2b1e0e; border-color:#d9a05b; }
+  #loading {
+    position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+    color:#f3ede4; background:rgba(20,18,16,.55); font-size:15px; letter-spacing:.15em; z-index:10;
+  }
+  #arBtn { position:fixed; right:12px; bottom:12px; z-index:5; display:none;
+    border:1px solid rgba(255,255,255,.3); background:rgba(24,22,20,.72); color:#f3ede4;
+    border-radius:999px; padding:9px 16px; font-size:13px; cursor:pointer; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="loading">モデルを読み込んでいます…</div>
+
+<div class="panel" id="hud">
+  <div class="routine" id="hudRoutine">フリー</div>
+  <div class="pose" id="hudPose">山のポーズ</div>
+  <div class="bar"><div id="hudBar"></div></div>
+  <div class="step" id="hudStep"></div>
+</div>
+
+<div class="panel" id="controls">
+  <div class="row">
+    <span class="label">衣装</span>
+    <button class="chip outfit on" data-outfit="a_sage">A セージ</button>
+    <button class="chip outfit" data-outfit="b_lavender">B ラベンダー</button>
+    <button class="chip outfit" data-outfit="c_terracotta">C テラコッタ</button>
+  </div>
+  <div class="row">
+    <span class="label">ルーティーン</span>
+    <button class="chip routine" data-routine="morning_a">朝A 目覚め</button>
+    <button class="chip routine" data-routine="morning_b">朝B すっきり</button>
+    <button class="chip routine warn" data-routine="night_a">夜A ほぐし</button>
+    <button class="chip routine warn" data-routine="night_b">夜B 深呼吸</button>
+    <button class="chip routine on" data-routine="">フリー</button>
+  </div>
+  <div class="row">
+    <span class="label">明かり</span>
+    <button class="chip light on" data-light="morning">朝</button>
+    <button class="chip light" data-light="night">夜</button>
+  </div>
+</div>
+<button id="arBtn">ARで置く</button>
+
+<script src="three.min.js"></script>
+<script src="GLTFLoader.js"></script>
+<script src="routines.js"></script>
+<script src="pose_engine.js"></script>
+<script>
+'use strict';
+// ============ 基本セットアップ ============
+const app = document.getElementById('app');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xded5c6);
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.05, 100);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.xr.enabled = true;
+app.appendChild(renderer.domElement);
+
+// カメラの簡易オービット（ドラッグ＋ホイール/ピンチ）
+const orbit = { theta: 0, phi: 1.12, r: 3.6, tx: 0, ty: 0.88, tz: 0 };
+function applyCam() {
+  camera.position.set(
+    orbit.tx + orbit.r * Math.sin(orbit.phi) * Math.sin(orbit.theta),
+    orbit.ty + orbit.r * Math.cos(orbit.phi),
+    orbit.tz + orbit.r * Math.sin(orbit.phi) * Math.cos(orbit.theta));
+  camera.lookAt(orbit.tx, orbit.ty, orbit.tz);
+}
+{
+  let drag = null; const ptrs = new Map();
+  renderer.domElement.addEventListener('pointerdown', e => { ptrs.set(e.pointerId, [e.clientX, e.clientY]); drag = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener('pointermove', e => {
+    if (!ptrs.has(e.pointerId)) return;
+    const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (ptrs.size === 1 && drag) {
+      orbit.theta -= (e.clientX - prev[0]) * 0.005;
+      orbit.phi = Math.min(1.5, Math.max(0.35, orbit.phi - (e.clientY - prev[1]) * 0.005));
+    } else if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (orbit._pd) orbit.r = Math.min(7, Math.max(1.4, orbit.r * orbit._pd / d));
+      orbit._pd = d;
+    }
+  });
+  const up = e => { ptrs.delete(e.pointerId); if (!ptrs.size) { drag = null; orbit._pd = null; } };
+  renderer.domElement.addEventListener('pointerup', up);
+  renderer.domElement.addEventListener('pointercancel', up);
+  renderer.domElement.addEventListener('wheel', e => { orbit.r = Math.min(7, Math.max(1.4, orbit.r * (1 + Math.sign(e.deltaY) * 0.08))); }, { passive: true });
+}
+
+// ============ 明かり ============
+const hemi = new THREE.HemisphereLight(0xfff4e0, 0x8a7a66, 0.85); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff1d8, 1.05); sun.position.set(2.5, 3.4, 2.8); scene.add(sun);
+const lampLight = new THREE.PointLight(0xffb45e, 0.0, 6, 2); lampLight.position.set(-1.9, 1.45, -1.2); scene.add(lampLight);
+let windowMat, lampShadeMat;
+function setLight(mode) {
+  if (mode === 'morning') {
+    scene.background.set(0xded5c6);
+    hemi.intensity = 0.85; hemi.color.set(0xfff4e0); hemi.groundColor.set(0x8a7a66);
+    sun.intensity = 1.05; sun.color.set(0xfff1d8);
+    lampLight.intensity = 0.0;
+    if (windowMat) windowMat.color.set(0xbfd9e8);
+    if (lampShadeMat) lampShadeMat.emissive.set(0x000000);
+  } else {
+    scene.background.set(0x35302b);
+    hemi.intensity = 0.32; hemi.color.set(0xd8c8b0); hemi.groundColor.set(0x4a4038);
+    sun.intensity = 0.22; sun.color.set(0xcfd8e8);
+    lampLight.intensity = 0.85;
+    if (windowMat) windowMat.color.set(0x2c3a4d);
+    if (lampShadeMat) lampShadeMat.emissive.set(0xff9c3f);
+  }
+  document.querySelectorAll('button.light').forEach(b => b.classList.toggle('on', b.dataset.light === mode));
+}
+
+// ============ 部屋 ============
+const room = new THREE.Group(); scene.add(room);
+function box(w, h, d, color, x, y, z, opts) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.92 }, opts || {})));
+  m.position.set(x, y, z); room.add(m); return m;
+}
+{ // 床（木目キャンバス）
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#b08c5f'; c.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 8; i++) {
+    c.fillStyle = i % 2 ? '#ac8457' : '#b5906a'; c.fillRect(0, i * 64, 512, 64);
+    c.fillStyle = 'rgba(70,45,20,.35)'; c.fillRect(0, i * 64, 512, 2);
+    for (let s = 0; s < 26; s++) { c.fillStyle = 'rgba(90,60,30,.10)'; c.fillRect(Math.random() * 512, i * 64 + Math.random() * 60, 30 + Math.random() * 90, 1.5); }
+  }
+  const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(2, 2); tex.encoding = THREE.sRGBEncoding;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 7.2), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
+  floor.rotation.x = -Math.PI / 2; room.add(floor);
+  box(7.2, 3.1, 0.12, 0xe9e1d3, 0, 1.55, -2.3);           // 奥の壁
+  box(0.12, 3.1, 7.2, 0xe3dac9, -2.9, 1.55, 0);            // 左の壁
+  // 窓（奥壁）＋カーテン
+  windowMat = new THREE.MeshStandardMaterial({ color: 0xbfd9e8, roughness: 0.4, emissive: 0x5a707c, emissiveIntensity: 0.25 });
+  const win = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.5), windowMat); win.position.set(1.15, 1.85, -2.23); room.add(win);
+  box(1.86, 0.07, 0.06, 0x8a6f4d, 1.15, 2.63, -2.22); box(1.86, 0.07, 0.06, 0x8a6f4d, 1.15, 1.07, -2.22);
+  box(0.07, 1.62, 0.06, 0x8a6f4d, 0.26, 1.85, -2.22); box(0.07, 1.62, 0.06, 0x8a6f4d, 2.04, 1.85, -2.22);
+  box(0.05, 1.62, 0.06, 0x8a6f4d, 1.15, 1.85, -2.22);
+  box(0.34, 1.7, 0.05, 0xf2ead9, 0.02, 1.82, -2.2); box(0.34, 1.7, 0.05, 0xf2ead9, 2.28, 1.82, -2.2);
+  // 低い棚＋本と小物
+  box(1.9, 0.05, 0.34, 0x9a7648, -1.55, 0.42, -2.08); box(1.9, 0.05, 0.34, 0x9a7648, -1.55, 0.06, -2.08);
+  box(0.05, 0.42, 0.34, 0x9a7648, -2.45, 0.21, -2.08); box(0.05, 0.42, 0.34, 0x9a7648, -0.65, 0.21, -2.08);
+  const bookCols = [0xa8574f, 0x5f7f5a, 0x54687f, 0xc2a15a, 0x7a5a7f];
+  bookCols.forEach((col, i) => box(0.05, 0.26 + (i % 3) * 0.03, 0.2, col, -2.3 + i * 0.075, 0.58, -2.08));
+  box(0.22, 0.16, 0.22, 0xd8cfc0, -1.0, 0.53, -2.08); // 小さな鉢カバー
+  // 観葉植物
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.12, 0.28, 20), new THREE.MeshStandardMaterial({ color: 0xb0a08c, roughness: 0.9 }));
+  pot.position.set(-2.35, 0.14, -1.15); room.add(pot);
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x5d7d4a, roughness: 0.85 });
+  for (let i = 0; i < 7; i++) {
+    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), leafMat);
+    const a = i / 7 * Math.PI * 2;
+    leaf.position.set(-2.35 + Math.cos(a) * 0.13, 0.55 + (i % 3) * 0.13, -1.15 + Math.sin(a) * 0.13);
+    leaf.scale.set(0.7, 1.25, 0.7); leaf.rotation.z = Math.cos(a) * 0.5; room.add(leaf);
+  }
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.4, 8), new THREE.MeshStandardMaterial({ color: 0x6b4e2e }));
+  trunk.position.set(-2.35, 0.4, -1.15); room.add(trunk);
+  // フロアランプ
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.4, 10), new THREE.MeshStandardMaterial({ color: 0x555049, roughness: 0.6, metalness: 0.4 }));
+  pole.position.set(-1.9, 0.7, -1.2); room.add(pole);
+  lampShadeMat = new THREE.MeshStandardMaterial({ color: 0xf0e2c8, roughness: 0.9, emissive: 0x000000, emissiveIntensity: 0.9, side: THREE.DoubleSide });
+  const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 0.26, 20, 1, true), lampShadeMat);
+  shade.position.set(-1.9, 1.48, -1.2); room.add(shade);
+  // 額縁アート
+  box(0.62, 0.78, 0.04, 0x8a6f4d, -1.7, 1.95, -2.22);
+  const art = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.68), new THREE.MeshStandardMaterial({ color: 0xcfd8c2, roughness: 0.95 }));
+  art.position.set(-1.7, 1.95, -2.19); room.add(art);
+  const artDot = new THREE.Mesh(new THREE.CircleGeometry(0.11, 24), new THREE.MeshStandardMaterial({ color: 0xd9a05b }));
+  artDot.position.set(-1.7, 2.05, -2.185); room.add(artDot);
+  // サイドテーブル＋カップ
+  const tbl = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.04, 24), new THREE.MeshStandardMaterial({ color: 0x9a7648, roughness: 0.85 }));
+  tbl.position.set(1.65, 0.5, -0.9); room.add(tbl);
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 0.5, 10), new THREE.MeshStandardMaterial({ color: 0x6b4e2e }));
+  leg.position.set(1.65, 0.25, -0.9); room.add(leg);
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.035, 0.09, 16), new THREE.MeshStandardMaterial({ color: 0xf2ede2, roughness: 0.5 }));
+  cup.position.set(1.58, 0.565, -0.85); room.add(cup);
+}
+// ヨガマット
+const mat = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.016, 1.85),
+  new THREE.MeshStandardMaterial({ color: 0x93a98b, roughness: 0.95 }));
+mat.position.set(0, 0.008, 0.1); scene.add(mat);
+// ブロブシャドウ
+const blobTex = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(64, 64, 4, 64, 64, 62);
+  g.addColorStop(0, 'rgba(0,0,0,0.42)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(cv);
+})();
+const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15),
+  new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }));
+blob.rotation.x = -Math.PI / 2; blob.position.set(0, 0.02, 0.1); scene.add(blob);
+</script>
+<script>
+'use strict';
+// ============ モデル読み込みと衣装切替 ============
+const POSE_JA = {
+  mountain: '山のポーズ', urdhva: '上向き礼拝', sidebend_l: '体側伸ばし', sidebend_r: '体側伸ばし',
+  forward_fold: '前屈', chair: '椅子のポーズ', warrior2_l: '戦士II', warrior2_r: '戦士II',
+  triangle_l: '三角のポーズ', triangle_r: '三角のポーズ', tree: '木のポーズ', tree_r: '木のポーズ',
+  twist_stand_l: '立位ねじり', twist_stand_r: '立位ねじり', sukasana: '安楽座',
+  seat_twist_l: '座位ねじり', seat_twist_r: '座位ねじり', seat_sidebend_l: '座位体側', seat_sidebend_r: '座位体側',
+  butterfly: '蝶のポーズ', seat_forward: '座位前屈', cat: '猫のポーズ', child: 'チャイルドポーズ',
+  neck_stretch_l: '首ストレッチ', neck_stretch_r: '首ストレッチ', chest_open: '胸開き', rest_eyes: '深呼吸'
+};
+const MOTION_JA = { neck_roll: '首まわし', shoulder_roll: '肩まわし', cat_cow: '猫の丸め・反らし', breath_arms: '深呼吸' };
+const OUTFITS = { a_sage: 'a_sage_rigged.glb', b_lavender: 'b_lavender_rigged.glb', c_terracotta: 'c_terracotta_rigged.glb' };
+const loader = new THREE.GLTFLoader();
+const cache = {};
+let pivot = null, engine = null, currentOutfit = null;
+
+function buildModel(gltf) {
+  const p = new THREE.Group();
+  const root = gltf.scene;
+  const bbox = new THREE.Box3().setFromObject(root);
+  const size = bbox.getSize(new THREE.Vector3());
+  const s = 1.70 / size.y;
+  root.scale.setScalar(s);
+  root.position.y = -bbox.min.y * s;
+  root.position.x = -(bbox.min.x + bbox.max.x) / 2 * s;
+  root.position.z = -(bbox.min.z + bbox.max.z) / 2 * s;
+  p.add(root);
+  p.position.set(0, 0.016, 0.1);
+  return { pivot: p, root };
+}
+async function setOutfit(key) {
+  if (key === currentOutfit) return;
+  currentOutfit = key;
+  document.querySelectorAll('button.outfit').forEach(b => b.classList.toggle('on', b.dataset.outfit === key));
+  const loading = document.getElementById('loading');
+  if (!cache[key]) {
+    loading.style.display = 'flex';
+    cache[key] = await new Promise((res, rej) => loader.load(OUTFITS[key], res, undefined, rej));
+    loading.style.display = 'none';
+  }
+  if (pivot) { scene.remove(pivot); }
+  const built = buildModel(cache[key]);
+  pivot = built.pivot;
+  scene.add(pivot);
+  scene.updateMatrixWorld(true);
+  engine = new PoseEngine(built.root, pivot);
+  if (player.routine) applyStep(true);
+  else engine.setPose(POSES.mountain);
+  blob.position.z = 0.1;
+}
+
+// ============ ルーティーン再生 ============
+const player = { routine: null, stepIdx: 0, elapsed: 0 };
+const hudRoutine = document.getElementById('hudRoutine');
+const hudPose = document.getElementById('hudPose');
+const hudBar = document.getElementById('hudBar');
+const hudStep = document.getElementById('hudStep');
+function applyStep(snap) {
+  const r = ROUTINES[player.routine];
+  const step = r.steps[player.stepIdx];
+  if (engine) engine.setPose(POSES[step.pose], step.motion);
+  hudRoutine.textContent = r.label;
+  hudPose.textContent = step.motion ? MOTION_JA[step.motion] : (POSE_JA[step.pose] || step.pose);
+  hudStep.textContent = (player.stepIdx + 1) + ' / ' + r.steps.length;
+  player.elapsed = 0;
+}
+function setRoutine(key) {
+  player.routine = key || null;
+  player.stepIdx = 0; player.elapsed = 0;
+  document.querySelectorAll('button.routine').forEach(b => b.classList.toggle('on', b.dataset.routine === key));
+  if (!key) {
+    hudRoutine.textContent = 'フリー'; hudPose.textContent = '山のポーズ'; hudStep.textContent = ''; hudBar.style.width = '0%';
+    if (engine) engine.setPose(POSES.mountain);
+    return;
+  }
+  setLight(ROUTINES[key].light);
+  applyStep(true);
+}
+function tickPlayer(dt) {
+  if (!player.routine || !engine) return;
+  const r = ROUTINES[player.routine];
+  const step = r.steps[player.stepIdx];
+  player.elapsed += dt;
+  hudBar.style.width = Math.min(100, player.elapsed / step.hold * 100) + '%';
+  if (player.elapsed >= step.hold) {
+    player.stepIdx = (player.stepIdx + 1) % r.steps.length;
+    applyStep(false);
+  }
+}
+document.querySelectorAll('button.outfit').forEach(b => b.addEventListener('click', () => setOutfit(b.dataset.outfit)));
+document.querySelectorAll('button.routine').forEach(b => b.addEventListener('click', () => setRoutine(b.dataset.routine)));
+document.querySelectorAll('button.light').forEach(b => b.addEventListener('click', () => setLight(b.dataset.light)));
+
+// ============ AR ============
+const arBtn = document.getElementById('arBtn');
+if (navigator.xr && navigator.xr.isSessionSupported) {
+  navigator.xr.isSessionSupported('immersive-ar').then(ok => { if (ok) arBtn.style.display = 'block'; }).catch(() => {});
+}
+arBtn.addEventListener('click', async () => {
+  try {
+    const session = await navigator.xr.requestSession('immersive-ar', { optionalFeatures: ['local-floor', 'bounded-floor'] });
+    session.addEventListener('end', () => { room.visible = true; mat.visible = true; });
+    room.visible = false; mat.visible = false;
+    await renderer.xr.setSession(session);
+  } catch (e) { /* AR不可の環境では何もしない */ }
+});
+
+// ============ メインループ ============
+const clock = new THREE.Clock();
+let simT = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  simT += dt;
+  tickPlayer(dt);
+  if (engine) engine.update(dt, simT);
+  if (!renderer.xr.isPresenting) applyCam();
+  renderer.render(scene, camera);
+});
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+setLight('morning');
+setOutfit('a_sage');
+// 検証用フック
+window.__yoga = { get engine() { return engine; }, setPose: n => engine && engine.setPose(POSES[n]), poseRaw: o => { if (engine) { engine.setPose(o); engine.snap(); } }, setRoutine, setOutfit, POSES, ROUTINES };
+</script>
+</body>
+</html>
