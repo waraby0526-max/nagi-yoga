@@ -95,8 +95,8 @@ window.addEventListener('error', function (e) { window.__loadErr('エラー: ' +
 
 <script src="three.min.js"></script>
 <script src="GLTFLoader.js"></script>
-<script src="routines.js?v=w3"></script>
-<script src="pose_engine.js?v=w3"></script>
+<script src="routines.js?v=w4"></script>
+<script src="pose_engine.js?v=w4"></script>
 <script>
 'use strict';
 // ============ 基本セットアップ ============
@@ -269,7 +269,7 @@ const POSE_JA = {
   neck_stretch_l: '首ストレッチ', neck_stretch_r: '首ストレッチ', chest_open: '胸開き', rest_eyes: '深呼吸'
 };
 const MOTION_JA = { neck_roll: '首まわし', shoulder_roll: '肩まわし', cat_cow: '猫の丸め・反らし', breath_arms: '深呼吸' };
-const OUTFITS = { a_sage: 'a_sage_rigged.glb?v=w2', b_lavender: 'b_lavender_rigged.glb?v=w3', c_terracotta: 'c_terracotta_rigged.glb?v=w2' };
+const OUTFITS = { a_sage: 'a_sage_rigged.glb?v=w4', b_lavender: 'b_lavender_rigged.glb?v=w4', c_terracotta: 'c_terracotta_rigged.glb?v=w4' };
 const loader = new THREE.GLTFLoader();
 const cache = {};
 let pivot = null, engine = null, currentOutfit = null;
@@ -308,9 +308,11 @@ async function setOutfit(key) {
   pivot = built.pivot;
   scene.add(pivot);
   scene.updateMatrixWorld(true);
+  const prevState = engine ? engine.exportState() : null; // 切替前のポーズ状態を引き継ぐ（起点リセット防止）
   engine = new PoseEngine(built.root, pivot);
-  if (player.routine) applyStep(true);
-  else engine.setPose(POSES.mountain);
+  if (prevState) engine.importState(prevState);
+  if (player.routine) applyStep(false);
+  else if (!prevState) engine.setPose(POSES.mountain);
   blob.position.z = 0.1;
 }
 
@@ -339,7 +341,7 @@ function setRoutine(key) {
     return;
   }
   setLight(ROUTINES[key].light);
-  applyStep(true);
+  applyStep(false);
 }
 function tickPlayer(dt) {
   if (!player.routine || !engine) return;

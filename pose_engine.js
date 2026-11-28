@@ -92,6 +92,25 @@ class PoseEngine {
     this.curHipsY = this.tgtHipsY; this.curPitch = this.tgtPitch; this.curRootZ = this.tgtRootZ;
   }
 
+  // モデル切替時にポーズの途中状態ごと引き継ぐための入出力
+  exportState() {
+    const cur = {}, tgt = {};
+    for (const c of Object.keys(CONTROL_MAP)) { cur[c] = [...this.cur[c]]; tgt[c] = [...this.tgt[c]]; }
+    return { cur, tgt, curHipsY: this.curHipsY, tgtHipsY: this.tgtHipsY,
+             curPitch: this.curPitch, tgtPitch: this.tgtPitch,
+             curRootZ: this.curRootZ, tgtRootZ: this.tgtRootZ,
+             motion: this.motion, restHipWorldY: this.restHipWorldY };
+  }
+
+  importState(s) {
+    const dy = this.restHipWorldY - s.restHipWorldY; // モデル間の腰の高さの差を吸収
+    for (const c of Object.keys(CONTROL_MAP)) { this.cur[c] = [...s.cur[c]]; this.tgt[c] = [...s.tgt[c]]; }
+    this.curHipsY = s.curHipsY + dy; this.tgtHipsY = s.tgtHipsY + dy;
+    this.curPitch = s.curPitch; this.tgtPitch = s.tgtPitch;
+    this.curRootZ = s.curRootZ; this.tgtRootZ = s.tgtRootZ;
+    this.motion = s.motion;
+  }
+
   motionOffset(t) {
     const off = {};
     const add = (c, x, y, z) => { off[c] = [x, y, z]; };
