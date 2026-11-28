@@ -7,7 +7,7 @@
 
 // 左右ミラー: l/r を入れ替え、y・z 回転の符号を反転する
 function mirrorPose(p) {
-  const swap = { lSh: 'rSh', rSh: 'lSh', lEl: 'rEl', rEl: 'lEl', lHip: 'rHip', rHip: 'lHip', lKnee: 'rKnee', rKnee: 'lKnee', lFoot: 'rFoot', rFoot: 'lFoot', lHand: 'rHand', rHand: 'lHand' };
+  const swap = { lSh: 'rSh', rSh: 'lSh', lEl: 'rEl', rEl: 'lEl', lHip: 'rHip', rHip: 'lHip', lKnee: 'rKnee', rKnee: 'lKnee', lFoot: 'rFoot', rFoot: 'lFoot', lHand: 'rHand', rHand: 'lHand', lScap: 'rScap', rScap: 'lScap' };
   const out = {};
   for (const k of Object.keys(p)) {
     const nk = swap[k] || k;
