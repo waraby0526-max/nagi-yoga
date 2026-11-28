@@ -189,7 +189,7 @@ class PoseEngine {
     }
     // 肩甲骨の上方回旋: 腕を上げるほど肩甲骨ボーン（ある衣装のみ）が前後軸まわりに回り、
     // 肩が肩甲骨から動く見た目にする。比率は腕の上げ角に対する実測の効き具合で決めた
-    const SCAP_RATIO = 0.34;
+    const SCAP_RATIO = 0.22;
     if (deltaOf['LeftScapula'] && deltaOf['LeftArm']) deltaOf['LeftScapula'][2] += -deltaOf['LeftArm'][0] * SCAP_RATIO;
     if (deltaOf['RightScapula'] && deltaOf['RightArm']) deltaOf['RightScapula'][2] += deltaOf['RightArm'][0] * SCAP_RATIO;
     // ワールドデルタをルート側から累積する（親の回転を子が継承するのが正しいチェーン挙動）
