@@ -5,6 +5,7 @@
 'use strict';
 
 const CONTROL_MAP = {
+  hinge: [['Hips', 1.0]],
   torso: [['Spine', 0.30], ['Spine1', 0.40], ['Spine2', 0.30]],
   head: [['Neck', 0.35], ['Head', 0.65]],
   lSh: [['LeftShoulder', 0.30], ['LeftArm', 1.0]],
@@ -73,6 +74,7 @@ class PoseEngine {
     this.cur = {}; this.tgt = {};
     for (const c of Object.keys(CONTROL_MAP)) { this.cur[c] = [0, 0, 0]; this.tgt[c] = [0, 0, 0]; }
     this.curHipsY = this.restHipWorldY; this.tgtHipsY = this.restHipWorldY;
+    this.curClav = 1; this.tgtClav = 1;
     this.curPitch = 0; this.tgtPitch = 0;
     this.curRootZ = 0; this.tgtRootZ = 0;
     this.motion = null;
@@ -104,6 +106,7 @@ class PoseEngine {
     else this.tgtHipsY = this.restHipWorldY;
     this.tgtPitch = pose.rootPitch || 0;
     this.tgtRootZ = pose.rootZ || 0;
+    this.tgtClav = (typeof pose.clav === 'number') ? pose.clav : 1;
     this.motion = motion || null;
     this.breathAmp = (pose === POSES.rest_eyes) ? 1.6 : 1.0;
     this._liftFrames = 4; // snap直後は骨格が1フレーム遅れで歪むため数フレーム測り直す
@@ -112,6 +115,7 @@ class PoseEngine {
   snap() { // 検証用: 補間を飛ばして目標ポーズへ即時移動
     for (const c of Object.keys(CONTROL_MAP)) this.cur[c] = [...this.tgt[c]];
     this.curHipsY = this.tgtHipsY; this.curPitch = this.tgtPitch; this.curRootZ = this.tgtRootZ;
+    this.curClav = this.tgtClav;
     this._liftFrames = 4;
   }
 
@@ -122,6 +126,7 @@ class PoseEngine {
     return { cur, tgt, curHipsY: this.curHipsY, tgtHipsY: this.tgtHipsY,
              curPitch: this.curPitch, tgtPitch: this.tgtPitch,
              curRootZ: this.curRootZ, tgtRootZ: this.tgtRootZ,
+             curClav: this.curClav, tgtClav: this.tgtClav,
              motion: this.motion, restHipWorldY: this.restHipWorldY };
   }
 
@@ -131,6 +136,8 @@ class PoseEngine {
     this.curHipsY = s.curHipsY + dy; this.tgtHipsY = s.tgtHipsY + dy;
     this.curPitch = s.curPitch; this.tgtPitch = s.tgtPitch;
     this.curRootZ = s.curRootZ; this.tgtRootZ = s.tgtRootZ;
+    this.curClav = (typeof s.curClav === 'number') ? s.curClav : 1;
+    this.tgtClav = (typeof s.tgtClav === 'number') ? s.tgtClav : 1;
     this.motion = s.motion;
   }
 
@@ -170,6 +177,7 @@ class PoseEngine {
     this.curHipsY += (this.tgtHipsY - this.curHipsY) * k;
     this.curPitch += (this.tgtPitch - this.curPitch) * k;
     this.curRootZ += (this.tgtRootZ - this.curRootZ) * k;
+    this.curClav += (this.tgtClav - this.curClav) * k;
 
     const off = this.motionOffset(t);
     const breath = Math.sin(t * (Math.PI * 2 / 4.2)) * 0.018 * this.breathAmp;
@@ -181,21 +189,33 @@ class PoseEngine {
       if (off[c]) { x += off[c][0]; y += off[c][1]; z += off[c][2]; }
       if (c === 'torso') x += breath * 0.6;
       for (const [boneName, w] of CONTROL_MAP[c]) {
+        // 鎖骨の配分はポーズごとに変えられる（pose.clav、既定1）。腕を大きく上げるポーズで
+        // 鎖骨側の分担を増やすと、胸の皮膚が腕と胴の間で引き伸ばされにくくなる
+        const ww = (boneName === 'LeftShoulder' || boneName === 'RightShoulder') ? w * this.curClav : w;
         if (!deltaOf[boneName]) deltaOf[boneName] = [0, 0, 0];
-        deltaOf[boneName][0] += x * w; deltaOf[boneName][1] += y * w; deltaOf[boneName][2] += z * w;
+        deltaOf[boneName][0] += x * ww; deltaOf[boneName][1] += y * ww; deltaOf[boneName][2] += z * ww;
       }
     }
     // 肩甲骨の上方回旋: 腕を上げるほど肩甲骨ボーン（ある衣装のみ）が前後軸まわりに回り、
-    // 肩が肩甲骨から動く見た目にする。比率は腕の上げ角に対する実測の効き具合で決めた
-    const SCAP_RATIO = 0.22;
-    if (deltaOf['LeftScapula'] && deltaOf['LeftArm']) deltaOf['LeftScapula'][2] += -deltaOf['LeftArm'][0] * SCAP_RATIO;
-    if (deltaOf['RightScapula'] && deltaOf['RightArm']) deltaOf['RightScapula'][2] += deltaOf['RightArm'][0] * SCAP_RATIO;
+    // 肩が肩甲骨から動く見た目にする。駆動量は腕デルタのX成分（前方挙上）だけでなく
+    // Z成分（側方挙上）からも取る — 三角や体側伸ばしはZ主体で、Xだけでは連動しなかった（第10次）
+    const SCAP_RATIO = 0.22, SCAP_CAP = 0.62;
+    const clampScap = v => Math.max(-SCAP_CAP, Math.min(SCAP_CAP, v));
+    if (deltaOf['LeftScapula'] && deltaOf['LeftArm']) deltaOf['LeftScapula'][2] += clampScap((-deltaOf['LeftArm'][0] + deltaOf['LeftArm'][2]) * SCAP_RATIO);
+    if (deltaOf['RightScapula'] && deltaOf['RightArm']) deltaOf['RightScapula'][2] += clampScap((deltaOf['RightArm'][0] + deltaOf['RightArm'][2]) * SCAP_RATIO);
     // ワールドデルタをルート側から累積する（親の回転を子が継承するのが正しいチェーン挙動）
     // A(bone) = 自分のデルタ × A(親) / 目標ワールド = A(bone) × 静止ワールド
     const e = new THREE.Euler();
     const qDelta = new THREE.Quaternion();
     const qTarget = new THREE.Quaternion();
     const qParent = new THREE.Quaternion();
+    // 疑似股関節ヒンジ: Hips 自体を回し（hinge コントロール）、大腿には逆回転を掛けて
+    // 脚のワールド姿勢を従来どおりに保つ。これで骨盤だけが傾き、折れ点が股関節に降りる
+    let qHingeInv = null;
+    if (deltaOf['Hips']) {
+      e.set(deltaOf['Hips'][0], deltaOf['Hips'][1], deltaOf['Hips'][2], 'XYZ');
+      qHingeInv = new THREE.Quaternion().setFromEuler(e).invert();
+    }
     if (!this._acc) this._acc = {};
     for (const name of this.driven) {
       const bone = this.bones[name];
@@ -206,6 +226,7 @@ class PoseEngine {
       if (d) {
         e.set(d[0], d[1], d[2], 'XYZ');
         qDelta.setFromEuler(e);
+        if (qHingeInv && (name === 'LeftUpLeg' || name === 'RightUpLeg')) qDelta.multiply(qHingeInv);
         acc.copy(qDelta);
         if (accParent) acc.multiply(accParent);
       } else if (accParent) {
