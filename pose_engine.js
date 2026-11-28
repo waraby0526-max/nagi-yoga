@@ -14,7 +14,9 @@ const CONTROL_MAP = {
   lHip: [['LeftUpLeg', 1.0]],
   rHip: [['RightUpLeg', 1.0]],
   lKnee: [['LeftLeg', 1.0]],
-  rKnee: [['RightLeg', 1.0]]
+  rKnee: [['RightLeg', 1.0]],
+  lFoot: [['LeftFoot', 1.0]],
+  rFoot: [['RightFoot', 1.0]]
 };
 
 class PoseEngine {
