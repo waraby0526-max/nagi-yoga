@@ -111,8 +111,8 @@ window.addEventListener('error', function (e) { window.__loadErr('エラー: ' +
 
 <script src="three.min.js"></script>
 <script src="GLTFLoader.js"></script>
-<script src="routines.js?v=w5"></script>
-<script src="pose_engine.js?v=w5"></script>
+<script src="routines.js?v=w6"></script>
+<script src="pose_engine.js?v=w6"></script>
 <script>
 'use strict';
 // ============ 基本セットアップ ============
@@ -279,13 +279,13 @@ const POSE_JA = {
   mountain: '山のポーズ', urdhva: '上向き礼拝', sidebend_l: '体側伸ばし', sidebend_r: '体側伸ばし',
   forward_fold: '前屈', chair: '椅子のポーズ', warrior2_l: '戦士II', warrior2_r: '戦士II',
   triangle_l: '三角のポーズ', triangle_r: '三角のポーズ', tree: '木のポーズ', tree_r: '木のポーズ',
-  twist_stand_l: '立位ねじり', twist_stand_r: '立位ねじり', sukasana: '安楽座',
+  twist_stand_l: '立位ねじり', twist_stand_r: '立位ねじり', sukasana: '正座',
   seat_twist_l: '座位ねじり', seat_twist_r: '座位ねじり', seat_sidebend_l: '座位体側', seat_sidebend_r: '座位体側',
-  butterfly: '蝶のポーズ', seat_forward: '座位前屈', cat: '猫のポーズ', child: 'チャイルドポーズ',
+  butterfly: '開脚座', seat_forward: '座位前屈', cat: '猫のポーズ', child: 'チャイルドポーズ',
   neck_stretch_l: '首ストレッチ', neck_stretch_r: '首ストレッチ', chest_open: '胸開き', rest_eyes: '深呼吸'
 };
 const MOTION_JA = { neck_roll: '首まわし', shoulder_roll: '肩まわし', cat_cow: '猫の丸め・反らし', breath_arms: '深呼吸' };
-const OUTFITS = { a_sage: 'a_sage_rigged.glb?v=w5', b_lavender: 'b_lavender_rigged.glb?v=w5', c_terracotta: 'c_terracotta_rigged.glb?v=w5' };
+const OUTFITS = { a_sage: 'a_sage_rigged.glb?v=w6', b_lavender: 'b_lavender_rigged.glb?v=w6', c_terracotta: 'c_terracotta_rigged.glb?v=w6' };
 const loader = new THREE.GLTFLoader();
 const cache = {};
 let pivot = null, engine = null, currentOutfit = null;

@@ -16,7 +16,9 @@ const CONTROL_MAP = {
   lKnee: [['LeftLeg', 1.0]],
   rKnee: [['RightLeg', 1.0]],
   lFoot: [['LeftFoot', 1.0]],
-  rFoot: [['RightFoot', 1.0]]
+  rFoot: [['RightFoot', 1.0]],
+  lHand: [['LeftHand', 1.0]],
+  rHand: [['RightHand', 1.0]]
 };
 
 class PoseEngine {
@@ -73,6 +75,21 @@ class PoseEngine {
     this.curRootZ = 0; this.tgtRootZ = 0;
     this.motion = null;
     this.breathAmp = 1;
+    // 足裏の床めり込み防止用: 足・足指が主ウェイトの頂点リストを用意する
+    this.mesh = null; this.footVerts = []; this._lift = 0; this._liftFrames = 0;
+    this.basePivotY = pivot ? pivot.position.y : 0;
+    modelRoot.traverse(o => { if (o.isSkinnedMesh && !this.mesh) this.mesh = o; });
+    if (this.mesh && this.mesh.skeleton) {
+      const si = this.mesh.geometry.attributes.skinIndex, sw = this.mesh.geometry.attributes.skinWeight;
+      const names = this.mesh.skeleton.bones.map(b => b.name.replace(/^mixamorig:?/, ''));
+      // 足＋脛（踵は脛ウェイトのことがある／遷移中に脛が床を割るのも防ぐ）。大腿は座位で接地するのが正常なので含めない
+      const FOOT = new Set(['LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase', 'LeftLeg', 'RightLeg']);
+      for (let i = 0; i < si.count; i++) {
+        let best = -1, bw = 0;
+        for (let k = 0; k < 4; k++) { const w = sw.array[i * 4 + k]; if (w > bw) { bw = w; best = si.array[i * 4 + k]; } }
+        if (best >= 0 && FOOT.has(names[best])) this.footVerts.push(i);
+      }
+    }
   }
 
   setPose(pose, motion) {
@@ -87,11 +104,13 @@ class PoseEngine {
     this.tgtRootZ = pose.rootZ || 0;
     this.motion = motion || null;
     this.breathAmp = (pose === POSES.rest_eyes) ? 1.6 : 1.0;
+    this._liftFrames = 4; // snap直後は骨格が1フレーム遅れで歪むため数フレーム測り直す
   }
 
   snap() { // 検証用: 補間を飛ばして目標ポーズへ即時移動
     for (const c of Object.keys(CONTROL_MAP)) this.cur[c] = [...this.tgt[c]];
     this.curHipsY = this.tgtHipsY; this.curPitch = this.tgtPitch; this.curRootZ = this.tgtRootZ;
+    this._liftFrames = 4;
   }
 
   // モデル切替時にポーズの途中状態ごと引き継ぐための入出力
@@ -199,6 +218,24 @@ class PoseEngine {
     if (this.pivot) {
       this.pivot.rotation.x = this.curPitch;
       this.pivot.position.z = this.curRootZ;
+      // 足裏が床 (y=0) より下に出る分だけ全体を持ち上げる（しゃがみ遷移などのめり込み防止、上限10cm）
+      let moving = Math.abs(this.tgtHipsY - this.curHipsY) > 0.0005;
+      if (!moving) for (const c of Object.keys(CONTROL_MAP)) {
+        for (let i = 0; i < 3; i++) if (Math.abs(this.tgt[c][i] - this.cur[c][i]) > 0.001) { moving = true; break; }
+        if (moving) break;
+      }
+      if ((moving || this._liftFrames > 0) && this.mesh && this.footVerts.length) {
+        if (this._liftFrames > 0) this._liftFrames--;
+        this.pivot.position.y = this.basePivotY; // 前回のリフト分を含めて測らないよう、いったん素の高さで測る
+        let top = this.pivot; while (top.parent) top = top.parent; // pivot の matrixWorld まで確実に更新する（root からでは pivot が古いまま残る）
+        top.updateMatrixWorld(true);
+        this.mesh.skeleton.update();
+        const v = new THREE.Vector3();
+        let minY = Infinity;
+        for (const i of this.footVerts) { this.mesh.boneTransform(i, v); v.applyMatrix4(this.mesh.matrixWorld); if (v.y < minY) minY = v.y; }
+        this._lift = minY < 0.004 ? Math.min(0.10, 0.004 - minY) : 0;
+      }
+      this.pivot.position.y = this.basePivotY + this._lift;
     }
   }
 }
