@@ -56,7 +56,11 @@
 </head>
 <body>
 <div id="app"></div>
-<div id="loading">モデルを読み込んでいます…</div>
+<div id="loading"><div>モデルを読み込んでいます…</div><div id="loadErr" style="margin-top:10px;font-size:12px;color:#e8a0a0;max-width:86vw;text-align:center;line-height:1.6;"></div></div>
+<script>
+window.__loadErr = function (msg) { var el = document.getElementById('loadErr'); if (el) el.textContent = msg; };
+window.addEventListener('error', function (e) { window.__loadErr('エラー: ' + (e.message || '不明なエラー')); });
+</script>
 
 <div class="panel" id="hud">
   <div class="routine" id="hudRoutine">フリー</div>
@@ -100,7 +104,13 @@ const app = document.getElementById('app');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xded5c6);
 const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.05, 100);
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+} catch (err) {
+  window.__loadErr('このブラウザでは3D表示（WebGL）が使えませんでした。ChromeやQuestブラウザで開いてみてください。');
+  throw err;
+}
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
@@ -285,7 +295,12 @@ async function setOutfit(key) {
   const loading = document.getElementById('loading');
   if (!cache[key]) {
     loading.style.display = 'flex';
-    cache[key] = await new Promise((res, rej) => loader.load(OUTFITS[key], res, undefined, rej));
+    try {
+      cache[key] = await new Promise((res, rej) => loader.load(OUTFITS[key], res, undefined, rej));
+    } catch (err) {
+      window.__loadErr('モデルの読み込みに失敗しました（通信環境を確認して、再読み込みしてみてください）');
+      return;
+    }
     loading.style.display = 'none';
   }
   if (pivot) { scene.remove(pivot); }
