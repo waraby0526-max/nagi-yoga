@@ -118,8 +118,14 @@ class PoseEngine {
 
   update(dt, t) {
     const k = 1 - Math.exp(-dt / 0.55);
+    const TAU = Math.PI * 2;
     for (const c of Object.keys(CONTROL_MAP)) {
-      for (let i = 0; i < 3; i++) this.cur[c][i] += (this.tgt[c][i] - this.cur[c][i]) * k;
+      for (let i = 0; i < 3; i++) {
+        // 差分を [-π, π] に丸めて最短経路で寄せる（左右対称ポーズ間の切替で腕が大回りするのを防ぐ）
+        let d = this.tgt[c][i] - this.cur[c][i];
+        d -= Math.round(d / TAU) * TAU;
+        this.cur[c][i] += d * k;
+      }
     }
     this.curHipsY += (this.tgtHipsY - this.curHipsY) * k;
     this.curPitch += (this.tgtPitch - this.curPitch) * k;

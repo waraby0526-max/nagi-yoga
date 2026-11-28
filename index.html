@@ -36,6 +36,22 @@
   #arBtn { position:fixed; right:12px; bottom:12px; z-index:5; display:none;
     border:1px solid rgba(255,255,255,.3); background:rgba(24,22,20,.72); color:#f3ede4;
     border-radius:999px; padding:9px 16px; font-size:13px; cursor:pointer; }
+  #menuToggle {
+    display:block; margin:0 auto 2px; border:none; background:transparent; color:#cbbfa9;
+    font-size:11px; letter-spacing:.15em; cursor:pointer; padding:2px 10px;
+  }
+  #controls.closed .row { display:none; }
+  @media (max-width: 640px) {
+    .panel { padding:7px 10px; border-radius:12px; }
+    #hud { top:8px; padding:6px 14px; }
+    #hud .pose { font-size:16px; }
+    #hud .routine { font-size:11px; }
+    #controls { bottom:8px; max-width:97vw; }
+    button.chip { padding:4px 8px; font-size:11.5px; }
+    .row { gap:4px; margin:3px 0; }
+    .row .label { font-size:10px; margin-right:0; }
+    #arBtn { bottom:auto; top:86px; right:10px; padding:7px 12px; font-size:12px; }
+  }
 </style>
 </head>
 <body>
@@ -50,6 +66,7 @@
 </div>
 
 <div class="panel" id="controls">
+  <button id="menuToggle">メニューを隠す ▲</button>
   <div class="row">
     <span class="label">衣装</span>
     <button class="chip outfit on" data-outfit="a_sage">A セージ</button>
@@ -72,10 +89,10 @@
 </div>
 <button id="arBtn">ARで置く</button>
 
-<script src="three.min.js"></script>
-<script src="GLTFLoader.js"></script>
-<script src="routines.js"></script>
-<script src="pose_engine.js"></script>
+<script src="lib/three.min.js"></script>
+<script src="lib/GLTFLoader.js"></script>
+<script src="routines.js?v=w3"></script>
+<script src="pose_engine.js?v=w3"></script>
 <script>
 'use strict';
 // ============ 基本セットアップ ============
@@ -92,6 +109,7 @@ app.appendChild(renderer.domElement);
 
 // カメラの簡易オービット（ドラッグ＋ホイール/ピンチ）
 const orbit = { theta: 0, phi: 1.12, r: 3.6, tx: 0, ty: 0.88, tz: 0 };
+if (innerWidth < innerHeight) { orbit.r = 4.4; orbit.ty = 0.78; } // 縦画面では少し引いて、モデルを画面の上寄りに
 function applyCam() {
   camera.position.set(
     orbit.tx + orbit.r * Math.sin(orbit.phi) * Math.sin(orbit.theta),
@@ -241,7 +259,7 @@ const POSE_JA = {
   neck_stretch_l: '首ストレッチ', neck_stretch_r: '首ストレッチ', chest_open: '胸開き', rest_eyes: '深呼吸'
 };
 const MOTION_JA = { neck_roll: '首まわし', shoulder_roll: '肩まわし', cat_cow: '猫の丸め・反らし', breath_arms: '深呼吸' };
-const OUTFITS = { a_sage: 'a_sage_rigged.glb?v=w2', b_lavender: 'b_lavender_rigged.glb?v=w2', c_terracotta: 'c_terracotta_rigged.glb?v=w2' };
+const OUTFITS = { a_sage: 'models/a_sage_rigged.glb?v=w2', b_lavender: 'models/b_lavender_rigged.glb?v=w3', c_terracotta: 'models/c_terracotta_rigged.glb?v=w2' };
 const loader = new THREE.GLTFLoader();
 const cache = {};
 let pivot = null, engine = null, currentOutfit = null;
@@ -322,6 +340,16 @@ function tickPlayer(dt) {
 document.querySelectorAll('button.outfit').forEach(b => b.addEventListener('click', () => setOutfit(b.dataset.outfit)));
 document.querySelectorAll('button.routine').forEach(b => b.addEventListener('click', () => setRoutine(b.dataset.routine)));
 document.querySelectorAll('button.light').forEach(b => b.addEventListener('click', () => setLight(b.dataset.light)));
+
+// メニューの開閉（スマホでは最初は閉じてモデルを見せる）
+{
+  const controls = document.getElementById('controls');
+  const toggle = document.getElementById('menuToggle');
+  const sync = () => { toggle.textContent = controls.classList.contains('closed') ? 'メニューを開く ▼' : 'メニューを隠す ▲'; };
+  toggle.addEventListener('click', () => { controls.classList.toggle('closed'); sync(); });
+  if (innerWidth < 700) controls.classList.add('closed');
+  sync();
+}
 
 // ============ AR ============
 const arBtn = document.getElementById('arBtn');
