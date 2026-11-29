@@ -241,6 +241,28 @@ class PoseEngine {
       const s = this.root.scale.y || 1;
       this.hips.position.y = this.restPos['Hips'].y + (this.curHipsY - this.restHipWorldY) / s;
     }
+    // 肩甲帯の挙上: 腕が頭上に近づくほど、鎖骨ボーンごと肩を持ち上げる。
+    // 実測では上向き礼拝でも肩先の高さが静止時とほぼ同じ（y 1.407 vs 1.413）で、
+    // 挙上の全量を腕関節だけで賄っていた — 肩が板に見え、腕が千切れそうに見える共通の素地。
+    // 挙上角（腕方向と真下のなす角）100°から効き始め、165°で最大4.2cm持ち上げ＋少し内側へ。
+    // 横上げ90°のウォリアー2には効かない。脚・接地には影響しない
+    {
+      const pa = new THREE.Vector3(), pf = new THREE.Vector3(), dir = new THREE.Vector3();
+      const pq = new THREE.Quaternion(), ps = new THREE.Vector3(), off = new THREE.Vector3();
+      for (const [shName, armName, foreName, sideSign] of [['LeftShoulder', 'LeftArm', 'LeftForeArm', 1], ['RightShoulder', 'RightArm', 'RightForeArm', -1]]) {
+        const sh = this.bones[shName]; if (!sh || !this.restPos[shName]) continue;
+        this.bones[armName].getWorldPosition(pa);
+        this.bones[foreName].getWorldPosition(pf);
+        dir.copy(pf).sub(pa).normalize();
+        const elev = Math.acos(Math.max(-1, Math.min(1, -dir.y)));
+        let tt = (elev - 1.745) / (2.880 - 1.745); tt = Math.max(0, Math.min(1, tt)); tt = tt * tt * (3 - 2 * tt);
+        const lift = 0.042 * tt;
+        if (lift < 0.0005) { sh.position.copy(this.restPos[shName]); continue; }
+        sh.parent.getWorldQuaternion(pq); sh.parent.getWorldScale(ps);
+        off.set(-sideSign * 0.22 * lift, lift, 0).divideScalar(ps.y || 1).applyQuaternion(pq.invert());
+        sh.position.copy(this.restPos[shName]).add(off);
+      }
+    }
     if (this.pivot) {
       this.pivot.rotation.x = this.curPitch;
       this.pivot.position.z = this.curRootZ;
